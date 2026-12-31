@@ -50,6 +50,23 @@ function load_env(string $path): void
 
 load_env(APP_ROOT . '/.env');
 
+// Optional fallback for hosts where creating dotfiles (.env) is difficult in File Manager
+if (!is_file(APP_ROOT . '/.env') && is_file(APP_ROOT . '/config/env.php')) {
+    $envArray = include APP_ROOT . '/config/env.php';
+    if (is_array($envArray)) {
+        foreach ($envArray as $k => $v) {
+            $k = (string) $k;
+            $v = (string) $v;
+            if ($k !== '' && !array_key_exists($k, $_ENV)) {
+                $_ENV[$k] = $v;
+                if (function_exists('putenv')) {
+                    @putenv($k . '=' . $v);
+                }
+            }
+        }
+    }
+}
+
 /**
  * Get environment variable with fallback.
  */
