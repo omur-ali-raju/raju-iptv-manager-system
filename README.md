@@ -9,7 +9,7 @@ Manage your authorized IPTV channels, categories, live HLS previews, stream avai
 ## Key Features
 
 - **Modern Dark Admin Dashboard**: Live database KPIs (Total, Active, Inactive channels, Online/Offline streams, Total Categories), recently added channels, and recent administrative activity logs. Fully responsive for desktop, tablet, and mobile.
-- **Secure Admin Authentication**: `password_hash()` / `password_verify()`, HttpOnly/SameSite sessions, session ID regeneration on login, CSRF tokens on all forms/AJAX calls, database-backed login rate limiting, and a self-locking first-admin setup wizard (`admin/setup.php`).
+- **Secure Admin Authentication**: Direct admin login (`admin/login.php`) with `password_hash()` / `password_verify()`, HttpOnly/SameSite sessions, session ID regeneration on login, CSRF tokens on all forms/AJAX calls, and database-backed login rate limiting. No public setup or registration page is exposed.
 - **Full Channel Management (CRUD)**: Add, edit, delete (with confirmation), search, filter by category/active/stream status, sort, paginate, toggle active status inline, and run bulk activate/deactivate/delete operations.
 - **Category Management**: Create, edit, sort, and safely delete categories with mandatory reassignment/uncategorization/removal confirmation when a category contains channels.
 - **Live Channel Preview (HLS.js)**: Dedicated responsive player with HLS.js + native HLS fallback, play/pause, volume/mute, fullscreen, loading overlay, diagnostic error messages, retry button, admin-only stream URL copy, and automatic playback verification tracking.
@@ -35,9 +35,7 @@ Manage your authorized IPTV channels, categories, live HLS previews, stream avai
    DB_USER=root
    DB_PASS=
    ```
-4. Open `http://localhost/raju-iptv-manager/` in your browser:
-   - `admin/setup.php` will automatically create the database/tables and let you register your first administrator account.
-   - Once an administrator exists, `admin/setup.php` locks itself automatically.
+4. Import `database/schema.sql` into `raju_iptv_manager` in phpMyAdmin, ensure your admin account exists in the `admins` table, and open `http://localhost/raju-iptv-manager/` to sign in directly.
 
 ---
 
@@ -77,7 +75,7 @@ This application automatically detects whether it is running on **Localhost (XAM
 2. Open the **Import** tab.
 3. Select `database/schema.sql` from this project and click **Import / Go**.
 4. Verify all 7 tables are created: `admins`, `categories`, `channels`, `settings`, `activity_logs`, `stream_check_logs`, `login_attempts`.
-   *(Alternatively, you can skip phpMyAdmin import and click "Initialize Database Schema" on `admin/setup.php` after uploading `.env`, because `setup.php` now imports directly into your existing InfinityFree database without requiring `CREATE DATABASE` privileges.)*
+5. Ensure your administrator row exists in the `admins` table (you can export your existing `admins` row from local phpMyAdmin and import it into InfinityFree phpMyAdmin so your exact login email and hashed password work on both environments).
 
 ### Step 3: Upload the Project Files to `htdocs/`
 1. Open **Online File Manager** (or connect via FTP using FileZilla) and navigate to your domain's `htdocs/` directory.
@@ -106,11 +104,10 @@ This application automatically detects whether it is running on **Localhost (XAM
    SESSION_LIFETIME=7200
    ```
 
-### Step 5: Enable SSL & Create Your Production Admin Account
+### Step 5: Enable SSL & Sign In Directly
 1. Enable a free SSL certificate for `rajudemo.free.je` in the InfinityFree Client Area (**Free SSL Certificates**).
-2. Visit `https://rajudemo.free.je/admin/setup.php` in your browser.
-3. Register your production administrator account. The setup wizard locks permanently afterward.
-4. Sign in at `https://rajudemo.free.je/admin/login.php` and verify **Playlists & API** shows:
+2. Visit `https://rajudemo.free.je/` (opens directly to `/admin/login.php`).
+3. Sign in with your administrator email and password and verify **Playlists & API** shows:
    - M3U: `https://rajudemo.free.je/api/playlist.php`
    - JSON: `https://rajudemo.free.je/api/channels.json.php`
 

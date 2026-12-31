@@ -6,28 +6,41 @@ require_once __DIR__ . '/../includes/auth.php';
 send_security_headers();
 start_secure_session();
 
-if (!is_database_installed() || !has_any_admin()) {
-    redirect('admin/setup.php');
-}
-
 if (current_admin() !== null) {
     redirect('admin/dashboard.php');
 }
 
 $error = null;
+$configError = null;
 $email = '';
+
+// Verify database connectivity and administrator presence without exposing a public setup wizard
+try {
+    db();
+    if (!is_database_installed()) {
+        $configError = 'Administrator Configuration Error: Database tables are not installed. Import database/schema.sql via phpMyAdmin.';
+    } elseif (!has_any_admin()) {
+        $configError = 'Administrator Configuration Error: No administrator account exists in this database. Please insert your admin account in the admins table via phpMyAdmin or SQL.';
+    }
+} catch (Throwable $e) {
+    $configError = 'Administrator Configuration Error: Database is not configured or unreachable. Please verify your environment configuration (.env / .env.production) and database credentials.';
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
-    $email = trim((string) ($_POST['email'] ?? ''));
-    $password = (string) ($_POST['password'] ?? '');
-
-    $result = attempt_login($email, $password);
-    if ($result['ok']) {
-        set_flash('success', 'Welcome back!');
-        redirect('admin/dashboard.php');
+    if ($configError !== null) {
+        $error = $configError;
     } else {
-        $error = $result['error'];
+        $email = trim((string) ($_POST['email'] ?? ''));
+        $password = (string) ($_POST['password'] ?? '');
+
+        $result = attempt_login($email, $password);
+        if ($result['ok']) {
+            set_flash('success', 'Welcome back!');
+            redirect('admin/dashboard.php');
+        } else {
+            $error = $result['error'];
+        }
     }
 }
 
@@ -59,7 +72,12 @@ $flashes = get_flashes();
                 <div class="alert alert-<?= e($f['type']) ?> py-2 small"><?= e($f['message']) ?></div>
             <?php endforeach; ?>
 
-            <?php if ($error !== null): ?>
+            <?php if ($configError !== null): ?>
+                <div class="alert alert-warning py-2 small d-flex align-items-start gap-2">
+                    <i class="bi bi-shield-exclamation fs-6 mt-1"></i>
+                    <div><?= e($configError) ?></div>
+                </div>
+            <?php elseif ($error !== null): ?>
                 <div class="alert alert-danger py-2 small d-flex align-items-center gap-2">
                     <i class="bi bi-exclamation-triangle-fill"></i>
                     <span><?= e($error) ?></span>
@@ -73,7 +91,7 @@ $flashes = get_flashes();
                     <label for="email" class="form-label small fw-medium">Email Address</label>
                     <div class="input-group">
                         <span class="input-group-text"><i class="bi bi-envelope"></i></span>
-                        <input type="email" class="form-control" id="email" name="email" value="<?= e($email) ?>" required autofocus placeholder="you@example.com">
+                        <input type="email" class="form-control" id="email" name="email" value="<?= e($email) ?>" required autofocus placeholder="you@example.com" <?= $configError !== null ? 'disabled' : '' ?>>
                     </div>
                 </div>
 
@@ -81,11 +99,11 @@ $flashes = get_flashes();
                     <label for="password" class="form-label small fw-medium">Password</label>
                     <div class="input-group">
                         <span class="input-group-text"><i class="bi bi-lock"></i></span>
-                        <input type="password" class="form-control" id="password" name="password" required placeholder="Enter your password">
+                        <input type="password" class="form-control" id="password" name="password" required placeholder="Enter your password" <?= $configError !== null ? 'disabled' : '' ?>>
                     </div>
                 </div>
 
-                <button type="submit" class="btn btn-primary w-100 py-2 fw-medium">
+                <button type="submit" class="btn btn-primary w-100 py-2 fw-medium" <?= $configError !== null ? 'disabled' : '' ?>>
                     <i class="bi bi-box-arrow-in-right me-2"></i>Sign In
                 </button>
             </form>

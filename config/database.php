@@ -63,7 +63,7 @@ function db(): PDO
 
     $cfg = db_config();
     if (!$cfg['configured']) {
-        throw new RuntimeException('Production database is not configured yet. Please complete initial setup.');
+        throw new RuntimeException('Production database is not configured. Please configure .env.production or config/production.php.');
     }
 
     $dsn = sprintf('mysql:host=%s;port=%s;dbname=%s;charset=%s', $cfg['host'], $cfg['port'], $cfg['name'], $cfg['charset']);

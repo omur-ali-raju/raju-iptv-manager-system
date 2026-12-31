@@ -98,10 +98,6 @@ function require_auth(bool $json = false): array
         exit;
     }
 
-    if (!has_any_admin()) {
-        redirect('admin/setup.php');
-    }
-
     set_flash('warning', 'Please sign in to access the admin panel.');
     redirect('admin/login.php');
 }
