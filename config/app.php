@@ -2,27 +2,58 @@
 declare(strict_types=1);
 
 /**
- * Raju IPTV Manager - Application Bootstrap & Configuration
- * Compatible with XAMPP local development, cPanel, and InfinityFree shared hosting.
+ * Raju IPTV Manager - Dual-Environment Application Bootstrap
+ * Seamlessly supports Localhost (XAMPP) and Production (InfinityFree / shared PHP hosting)
+ * from one shared codebase without manual URL or environment edits.
  */
 
 define('APP_ROOT', dirname(__DIR__));
-define('APP_VERSION', '1.1.0');
+define('APP_VERSION', '1.2.0');
 
 /**
- * Load environment variables from .env file.
+ * Detect whether the current HTTP request is running on localhost / local development.
  */
-function load_env(string $path): void
+function is_local_environment(): bool
 {
-    if (!is_file($path) || !is_readable($path)) {
-        return;
+    if (PHP_SAPI === 'cli') {
+        $cliHost = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+        if ($cliHost !== '') {
+            $hostOnly = explode(':', $cliHost)[0];
+            return in_array($hostOnly, ['localhost', '127.0.0.1', '::1'], true)
+                || str_ends_with($hostOnly, '.local')
+                || str_ends_with($hostOnly, '.test');
+        }
+        return true;
+    }
+
+    $rawHost = strtolower(trim((string) ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '')));
+    $host = explode(':', $rawHost)[0];
+
+    if ($host === '' || in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
+        return true;
+    }
+    if (str_ends_with($host, '.local') || str_ends_with($host, '.test')) {
+        return true;
+    }
+
+    return false;
+}
+
+/**
+ * Parse a .env file into an associative array without mutating global state yet.
+ */
+function parse_env_file(string $path): array
+{
+    if (!@is_file($path) || !@is_readable($path)) {
+        return [];
     }
 
     $lines = @file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
     if ($lines === false) {
-        return;
+        return [];
     }
 
+    $vars = [];
     foreach ($lines as $line) {
         $line = trim($line);
         if ($line === '' || str_starts_with($line, '#')) {
@@ -37,8 +68,24 @@ function load_env(string $path): void
 
         if ($val !== '' && (($val[0] === '"' && str_ends_with($val, '"')) || ($val[0] === "'" && str_ends_with($val, "'")))) {
             $val = substr($val, 1, -1);
+            $val = str_replace('\\"', '"', $val);
         }
 
+        if ($key !== '') {
+            $vars[$key] = $val;
+        }
+    }
+    return $vars;
+}
+
+/**
+ * Apply parsed key/value pairs into $_ENV (first loaded file wins).
+ */
+function apply_env_vars(array $vars): void
+{
+    foreach ($vars as $key => $val) {
+        $key = (string) $key;
+        $val = (string) $val;
         if ($key !== '' && !array_key_exists($key, $_ENV)) {
             $_ENV[$key] = $val;
             if (function_exists('putenv')) {
@@ -48,24 +95,71 @@ function load_env(string $path): void
     }
 }
 
-load_env(APP_ROOT . '/.env');
+/**
+ * Load environment configuration strictly separated by environment:
+ * - Localhost: .env.local -> .env
+ * - Production: outside-webroot ../.raju-iptv-env -> .env.production -> config/production.php -> .env (only if non-local DB)
+ */
+function load_environment_config(): string
+{
+    $isLocal = is_local_environment();
 
-// Optional fallback for hosts where creating dotfiles (.env) is difficult in File Manager
-if (!is_file(APP_ROOT . '/.env') && is_file(APP_ROOT . '/config/env.php')) {
-    $envArray = include APP_ROOT . '/config/env.php';
-    if (is_array($envArray)) {
-        foreach ($envArray as $k => $v) {
-            $k = (string) $k;
-            $v = (string) $v;
-            if ($k !== '' && !array_key_exists($k, $_ENV)) {
-                $_ENV[$k] = $v;
-                if (function_exists('putenv')) {
-                    @putenv($k . '=' . $v);
-                }
+    if ($isLocal) {
+        $candidates = [
+            APP_ROOT . '/.env.local',
+            APP_ROOT . '/.env',
+        ];
+        foreach ($candidates as $file) {
+            $vars = parse_env_file($file);
+            if (!empty($vars)) {
+                apply_env_vars($vars);
+                return basename($file);
             }
         }
+        return 'none';
     }
+
+    // Production: check outside webroot first (if permitted by hosting open_basedir)
+    $parentEnv = dirname(APP_ROOT) . '/.raju-iptv-env';
+    $vars = parse_env_file($parentEnv);
+    if (!empty($vars)) {
+        apply_env_vars($vars);
+        return 'outside-webroot';
+    }
+
+    // Production: .env.production
+    $prodEnv = APP_ROOT . '/.env.production';
+    $vars = parse_env_file($prodEnv);
+    if (!empty($vars)) {
+        apply_env_vars($vars);
+        return '.env.production';
+    }
+
+    // Production: config/production.php (fallback for hosts where dotfiles are restricted)
+    $prodPhp = APP_ROOT . '/config/production.php';
+    if (@is_file($prodPhp) && @is_readable($prodPhp)) {
+        $phpVars = include $prodPhp;
+        if (is_array($phpVars) && !empty($phpVars)) {
+            apply_env_vars($phpVars);
+            return 'config/production.php';
+        }
+    }
+
+    // Production: .env (ONLY accept if it is NOT pointing at localhost DB credentials)
+    $dotEnv = APP_ROOT . '/.env';
+    $vars = parse_env_file($dotEnv);
+    if (!empty($vars)) {
+        $dbHost = strtolower(trim((string) ($vars['DB_HOST'] ?? '')));
+        if ($dbHost !== '' && !in_array($dbHost, ['127.0.0.1', 'localhost'], true)) {
+            apply_env_vars($vars);
+            return '.env';
+        }
+    }
+
+    return 'none';
 }
+
+define('ACTIVE_CONFIG_SOURCE', load_environment_config());
 
 /**
  * Get environment variable with fallback.
@@ -84,8 +178,9 @@ function env(string $key, mixed $default = null): mixed
     return $default;
 }
 
-define('APP_ENV', (string) env('APP_ENV', 'production'));
-define('APP_DEBUG', filter_var(env('APP_DEBUG', false), FILTER_VALIDATE_BOOLEAN));
+define('APP_IS_LOCAL', is_local_environment());
+define('APP_ENV', APP_IS_LOCAL ? 'development' : 'production');
+define('APP_DEBUG', APP_IS_LOCAL ? filter_var(env('APP_DEBUG', true), FILTER_VALIDATE_BOOLEAN) : false);
 define('APP_TIMEZONE', (string) env('APP_TIMEZONE', 'Asia/Dhaka'));
 define('DEFAULT_APP_NAME', (string) env('APP_NAME', 'Raju IPTV Manager'));
 define('STORAGE_LOGS_DIR', APP_ROOT . '/storage/logs');
@@ -101,7 +196,7 @@ if (!is_dir(STORAGE_BACKUPS_DIR)) {
     @mkdir(STORAGE_BACKUPS_DIR, 0755, true);
 }
 
-// Configure PHP error handling (never leak errors in production)
+// Configure PHP error handling (never display errors in production)
 error_reporting(E_ALL);
 @ini_set('log_errors', '1');
 @ini_set('error_log', STORAGE_LOGS_DIR . '/php_errors.log');
@@ -132,11 +227,10 @@ function is_https(): bool
 
 /**
  * Detect the actual web installation path (e.g. '' for root or '/raju-iptv-manager' for subfolder).
- * Works reliably on XAMPP, cPanel, and InfinityFree even when DOCUMENT_ROOT uses symlinks.
+ * Symlink-safe for XAMPP, cPanel, and InfinityFree.
  */
 function detect_install_base_path(): string
 {
-    // Method 1: Derive from SCRIPT_NAME and SCRIPT_FILENAME relative to APP_ROOT (symlink-safe)
     $scriptName = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
     $scriptFile = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
 
@@ -148,7 +242,7 @@ function detect_install_base_path(): string
         $rootNorm = rtrim(str_replace('\\', '/', $realAppRoot), '/');
 
         if (stripos($scriptNorm, $rootNorm . '/') === 0) {
-            $relScript = substr($scriptNorm, strlen($rootNorm)); // e.g. /admin/playlists.php
+            $relScript = substr($scriptNorm, strlen($rootNorm));
             if (strlen($scriptName) >= strlen($relScript) && strcasecmp(substr($scriptName, -strlen($relScript)), $relScript) === 0) {
                 $prefix = substr($scriptName, 0, strlen($scriptName) - strlen($relScript));
                 $prefix = '/' . trim($prefix, '/');
@@ -157,7 +251,6 @@ function detect_install_base_path(): string
         }
     }
 
-    // Method 2: Fallback to DOCUMENT_ROOT comparison
     $docRoot = isset($_SERVER['DOCUMENT_ROOT']) ? (@realpath((string) $_SERVER['DOCUMENT_ROOT']) ?: (string) $_SERVER['DOCUMENT_ROOT']) : '';
     $appRoot = @realpath(APP_ROOT) ?: APP_ROOT;
 
@@ -175,7 +268,7 @@ function detect_install_base_path(): string
 }
 
 /**
- * Compute the relative base path of the application for internal navigation & assets.
+ * Relative base path for internal links and assets.
  */
 function app_base_path(): string
 {
@@ -195,40 +288,46 @@ function app_base_path(): string
 }
 
 /**
- * Compute the full absolute base URL (scheme + host + installation path).
- * Honors APP_URL when configured, supports root & subfolder installs, and auto-detects host when blank.
+ * Environment-aware absolute base URL:
+ * - On Localhost: ALWAYS uses the active localhost host + subfolder (e.g. http://localhost/raju-iptv-manager)
+ * - On Production: ALWAYS uses the live production domain (never localhost), honoring APP_URL or live HTTP_HOST.
  */
 function app_base_url(): string
 {
-    $configured = trim((string) env('APP_URL', ''));
+    $isLocal = is_local_environment();
     $detectedPath = detect_install_base_path();
+    $reqHost = trim((string) ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? ''));
 
+    // On localhost, always reflect the active local URL automatically
+    if ($isLocal) {
+        $scheme = is_https() ? 'https' : 'http';
+        $host = $reqHost !== '' ? $reqHost : 'localhost';
+        return $scheme . '://' . $host . $detectedPath;
+    }
+
+    // On production, honor a valid non-localhost APP_URL if configured
+    $configured = trim((string) env('APP_URL', ''));
     if ($configured !== '' && filter_var($configured, FILTER_VALIDATE_URL)) {
         $parts = parse_url($configured);
-        $scheme = strtolower((string) ($parts['scheme'] ?? 'https'));
-        $host = (string) ($parts['host'] ?? '');
-        $port = isset($parts['port']) ? ':' . $parts['port'] : '';
-        $cfgPath = '/' . trim((string) ($parts['path'] ?? ''), '/');
-        $cfgPath = $cfgPath === '/' ? '' : $cfgPath;
+        $cfgHost = strtolower((string) ($parts['host'] ?? ''));
+        if ($cfgHost !== '' && !in_array($cfgHost, ['localhost', '127.0.0.1', '::1'], true)) {
+            $scheme = strtolower((string) ($parts['scheme'] ?? 'https'));
+            $port = isset($parts['port']) ? ':' . $parts['port'] : '';
+            $cfgPath = '/' . trim((string) ($parts['path'] ?? ''), '/');
+            $cfgPath = $cfgPath === '/' ? '' : $cfgPath;
 
-        if ($host !== '') {
-            // If APP_URL has no path (root domain) and app is installed in a subfolder on the same host, preserve subfolder
-            $reqHost = strtolower(explode(':', (string) ($_SERVER['HTTP_HOST'] ?? ''))[0]);
+            $reqHostOnly = strtolower(explode(':', $reqHost)[0]);
             $finalPath = $cfgPath;
-            if ($cfgPath === '' && $detectedPath !== '' && $reqHost !== '' && $reqHost === strtolower($host)) {
+            if ($cfgPath === '' && $detectedPath !== '' && ($reqHostOnly === '' || $reqHostOnly === $cfgHost)) {
                 $finalPath = $detectedPath;
             }
-            return $scheme . '://' . $host . $port . $finalPath;
+            return $scheme . '://' . $cfgHost . $port . $finalPath;
         }
     }
 
+    // Production automatic fallback: use the live request domain (defaults to HTTPS if behind SSL/proxy)
     $scheme = is_https() ? 'https' : 'http';
-    $host = trim((string) ($_SERVER['HTTP_HOST'] ?? ''));
-    if ($host === '') {
-        $host = (string) ($_SERVER['SERVER_NAME'] ?? 'localhost');
-    }
-
-    return $scheme . '://' . $host . $detectedPath;
+    return $scheme . '://' . $reqHost . $detectedPath;
 }
 
 /**

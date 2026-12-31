@@ -41,6 +41,23 @@ Manage your authorized IPTV channels, categories, live HLS previews, stream avai
 
 ---
 
+## Dual-Environment Architecture (One Codebase for XAMPP & InfinityFree)
+
+This application automatically detects whether it is running on **Localhost (XAMPP)** or **Production Hosting (InfinityFree)** using the server hostname — **no PHP code edits and no manual `APP_URL` switching are required when deploying updates**:
+
+- **On Localhost (`localhost` / `127.0.0.1`)**:
+  - Automatically runs in `development` mode and loads `.env.local` or `.env`.
+  - Automatically generates localhost playlist URLs (`http://localhost/raju-iptv-manager/api/playlist.php` and `.../api/channels.json.php`).
+- **On Production (e.g. `https://rajudemo.free.je`)**:
+  - Automatically runs in `production` mode (`display_errors=0`) and loads credentials from `../.raju-iptv-env` (outside webroot if supported), `.env.production`, or `config/production.php`.
+  - **Never** falls back to local XAMPP database credentials and **never** displays `localhost` URLs.
+  - Automatically generates live production playlist URLs (`https://rajudemo.free.je/api/playlist.php` and `https://rajudemo.free.je/api/channels.json.php`).
+- **Safe Code Updates**:
+  - Because `.env`, `.env.local`, `.env.production`, and `config/production.php` are excluded from Git and from `raju-iptv-manager-deploy.zip`, uploading new code to InfinityFree later will **never overwrite** your live database credentials or existing database records.
+  - If a future update adds new columns or tables, apply only additive SQL (`ALTER TABLE` / `CREATE TABLE IF NOT EXISTS`) via phpMyAdmin after creating a backup in **Admin → Backup & Restore**.
+
+---
+
 ## Deploying to InfinityFree (`https://rajudemo.free.je`)
 
 > **No Composer, no SSH, and no cron jobs required.** Everything runs on standard InfinityFree PHP 8+ and MySQL.

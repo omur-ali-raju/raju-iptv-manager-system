@@ -3,6 +3,7 @@
 .env.local
 .env.production
 config/env.php
+config/production.php
 *.key
 *.pem
 
