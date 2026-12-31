@@ -42,14 +42,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'install_schema') {
         try {
-            $serverPdo = db_server_connection();
-            $safeDbName = preg_replace('/[^a-zA-Z0-9_]/', '', $dbName);
-            if ($safeDbName === '') {
-                throw new RuntimeException('Invalid DB_NAME in .env.');
-            }
-            $serverPdo->exec("CREATE DATABASE IF NOT EXISTS `{$safeDbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
-            $serverPdo->exec("USE `{$safeDbName}`");
-
             $schemaFile = APP_ROOT . '/database/schema.sql';
             if (!is_file($schemaFile)) {
                 throw new RuntimeException('database/schema.sql file not found.');
@@ -58,7 +50,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($sql === false) {
                 throw new RuntimeException('Could not read database/schema.sql.');
             }
-            $serverPdo->exec($sql);
+
+            // Connect directly to the configured database first (required on InfinityFree & shared hosting)
+            try {
+                $targetPdo = db();
+            } catch (PDOException $e) {
+                // Only attempt CREATE DATABASE locally when error 1049 (Unknown database) occurs
+                if (!str_contains($e->getMessage(), '1049')) {
+                    throw $e;
+                }
+                $serverPdo = db_server_connection();
+                $safeDbName = preg_replace('/[^a-zA-Z0-9_]/', '', $dbName);
+                if ($safeDbName === '') {
+                    throw new RuntimeException('Invalid DB_NAME in .env.');
+                }
+                $serverPdo->exec("CREATE DATABASE IF NOT EXISTS `{$safeDbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+                $serverPdo->exec("USE `{$safeDbName}`");
+                $targetPdo = $serverPdo;
+            }
+
+            $statements = split_sql_statements($sql);
+            foreach ($statements as $stmtSql) {
+                $targetPdo->exec($stmtSql);
+            }
 
             set_flash('success', 'Database schema imported successfully. Now create your administrator account.');
             redirect('admin/setup.php');

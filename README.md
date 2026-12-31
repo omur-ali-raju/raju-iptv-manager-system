@@ -1,4 +1,4 @@
-# Raju IPTV Manager
+# Raju IPTV Manager System
 
 A complete, self-hosted, full-stack personal IPTV management platform built with **PHP 8+**, **MySQL / MariaDB**, **Bootstrap 5**, and **HLS.js**.
 
@@ -8,68 +8,27 @@ Manage your authorized IPTV channels, categories, live HLS previews, stream avai
 
 ## Key Features
 
-- **Modern Dark Admin Dashboard**: Live database KPIs (Total, Active, Inactive channels, Online/Offline streams, Categories), recently added channels, and recent administrative activity logs. Fully responsive for desktop, tablet, and mobile.
+- **Modern Dark Admin Dashboard**: Live database KPIs (Total, Active, Inactive channels, Online/Offline streams, Total Categories), recently added channels, and recent administrative activity logs. Fully responsive for desktop, tablet, and mobile.
 - **Secure Admin Authentication**: `password_hash()` / `password_verify()`, HttpOnly/SameSite sessions, session ID regeneration on login, CSRF tokens on all forms/AJAX calls, database-backed login rate limiting, and a self-locking first-admin setup wizard (`admin/setup.php`).
 - **Full Channel Management (CRUD)**: Add, edit, delete (with confirmation), search, filter by category/active/stream status, sort, paginate, toggle active status inline, and run bulk activate/deactivate/delete operations.
 - **Category Management**: Create, edit, sort, and safely delete categories with mandatory reassignment/uncategorization/removal confirmation when a category contains channels.
 - **Live Channel Preview (HLS.js)**: Dedicated responsive player with HLS.js + native HLS fallback, play/pause, volume/mute, fullscreen, loading overlay, diagnostic error messages, retry button, admin-only stream URL copy, and automatic playback verification tracking.
 - **SSRF-Protected Stream Checker**: Checks individual channels or all active channels with strict SSRF protection (blocks localhost, `.local`/`.internal`, private/loopback/reserved IPv4/IPv6 ranges, DNS rebinding, and unsafe redirects), bounded 64 KB response reads, configurable timeouts, and check history logs. Clearly distinguishes **URL Reachable**, **HLS Manifest (`#EXTM3U`) Accessible**, and **Video Playback Verified**.
-- **Dynamic M3U & JSON API Generators**: Both `/api/playlist.php` and `/api/channels.json.php` read directly from MySQL in real time (no manual regeneration), exclude inactive channels, support optional `?category=` filtering, and support optional secret access token protection.
+- **Dynamic M3U & JSON API Generators**: Both `/api/playlist.php` and `/api/channels.json.php` read directly from MySQL in real time (no manual regeneration), exclude inactive channels, support optional `?category=<slug>` filtering, and support optional secret access token protection.
+- **Dynamic Base URL Support**: Automatically adapts to local XAMPP (`http://localhost/...`), production root domain (`https://rajudemo.free.je`), or subfolder installations using `APP_URL` and symlink-safe path detection.
 - **Settings, Backup & Restore**: Configurable app name, defaults, timeouts, pagination, playlist token, admin password change, plus pure-PHP PDO SQL backup generation, private storage (`storage/backups/`), authenticated download, and password + `RESTORE`-phrase confirmed restore.
 
 ---
 
-## Project Structure
-
-```text
-raju-iptv-manager/
-├── admin/                  # Authenticated admin panel pages
-│   ├── setup.php           # Self-locking first-admin setup wizard
-│   ├── login.php           # Admin sign-in
-│   ├── logout.php          # CSRF-protected POST sign-out
-│   ├── dashboard.php       # Live KPI dashboard
-│   ├── channels.php        # Channel list, filters, search, bulk actions
-│   ├── add-channel.php     # Create channel
-│   ├── edit-channel.php    # Edit channel
-│   ├── categories.php      # Category CRUD & safe deletion
-│   ├── preview.php         # HLS.js live video preview
-│   ├── stream-checker.php  # Stream health checker & history
-│   ├── playlists.php       # M3U / JSON URLs, downloads, token management
-│   ├── settings.php        # App settings & password change
-│   └── backup.php          # SQL backup & restore
-├── api/
-│   ├── playlist.php        # Dynamic M3U playlist endpoint
-│   ├── channels.json.php   # Dynamic JSON API endpoint
-│   ├── channels.php        # Admin AJAX endpoint (toggle active, playback verify)
-│   └── stream-check.php    # Admin AJAX SSRF-safe stream checker
-├── assets/
-│   ├── css/style.css       # Dark theme stylesheet
-│   ├── js/app.js           # Shared admin JS
-│   ├── js/player.js        # HLS.js preview controller
-│   └── images/default-logo.svg
-├── config/
-│   ├── app.php             # Env loader, base URL, error handling
-│   └── database.php        # PDO MySQL connection
-├── database/
-│   └── schema.sql          # MySQL / MariaDB UTF-8mb4 schema
-├── includes/               # Auth, security, helpers, shared layout
-├── storage/
-│   ├── logs/               # Private app/PHP logs (.htaccess protected)
-│   └── backups/            # Private SQL backups (.htaccess protected)
-├── .env.example            # Safe environment template
-├── .gitignore              # Excludes .env, logs, backups, secrets
-├── .htaccess               # Apache security rules & headers
-└── index.php               # Entry router
-```
-
----
-
-## Local Setup (XAMPP)
+## Local Development Setup (XAMPP)
 
 1. Place the project folder at `C:\xampp\htdocs\raju-iptv-manager`.
 2. Start **Apache** and **MySQL** in the XAMPP Control Panel.
-3. Copy `.env.example` to `.env` and update your database credentials:
+3. Copy `.env.example` to `.env` and adjust for local XAMPP:
    ```ini
+   APP_ENV=development
+   APP_DEBUG=true
+   APP_URL=
    DB_HOST=127.0.0.1
    DB_PORT=3306
    DB_NAME=raju_iptv_manager
@@ -77,42 +36,89 @@ raju-iptv-manager/
    DB_PASS=
    ```
 4. Open `http://localhost/raju-iptv-manager/` in your browser:
-   - If the database is not yet initialized, the **Initial Setup Wizard** (`admin/setup.php`) will import `database/schema.sql` and let you create your first administrator account.
-   - Once created, `admin/setup.php` locks automatically.
-   - Alternatively, import `database/schema.sql` manually in phpMyAdmin into database `raju_iptv_manager`.
+   - `admin/setup.php` will automatically create the database/tables and let you register your first administrator account.
+   - Once an administrator exists, `admin/setup.php` locks itself automatically.
 
 ---
 
-## Playlist Endpoints
+## Deploying to InfinityFree (`https://rajudemo.free.je`)
 
-- **M3U Playlist**: `/api/playlist.php` (optional `&category=<slug>`, `&download=1`, `&token=<secret>`)
-- **JSON API**: `/api/channels.json.php` (optional `&category=<slug>`, `&download=1`, `&token=<secret>`)
+> **No Composer, no SSH, and no cron jobs required.** Everything runs on standard InfinityFree PHP 8+ and MySQL.
 
-When token protection is enabled in **Playlists & API** or **Settings**, requests without a valid `?token=...` (or `X-Playlist-Token` header) receive HTTP `401 Unauthorized`.
+### Step 1: Create the MySQL Database in InfinityFree
+1. Log in to the **InfinityFree Client Area** and open your hosting account for `rajudemo.free.je`.
+2. Open **MySQL Databases** (or **Control Panel → MySQL Databases**).
+3. Create a new database (e.g., `if0_XXXXXXXX_iptv`).
+4. Note your exact InfinityFree MySQL credentials:
+   - **MySQL Hostname** (e.g., `sqlXXX.infinityfree.com` — **never** `localhost` on InfinityFree)
+   - **MySQL Database Name** (`if0_XXXXXXXX_iptv`)
+   - **MySQL Username** (`if0_XXXXXXXX`)
+   - **MySQL Password** (your hosting account / vPanel password)
+
+### Step 2: Import the Database Schema
+1. In InfinityFree **MySQL Databases**, click **phpMyAdmin** next to your new database.
+2. Open the **Import** tab.
+3. Select `database/schema.sql` from this project and click **Import / Go**.
+4. Verify all 7 tables are created: `admins`, `categories`, `channels`, `settings`, `activity_logs`, `stream_check_logs`, `login_attempts`.
+   *(Alternatively, you can skip phpMyAdmin import and click "Initialize Database Schema" on `admin/setup.php` after uploading `.env`, because `setup.php` now imports directly into your existing InfinityFree database without requiring `CREATE DATABASE` privileges.)*
+
+### Step 3: Upload the Project Files to `htdocs/`
+1. Open **Online File Manager** (or connect via FTP using FileZilla) and navigate to your domain's `htdocs/` directory.
+2. Upload the deployment ZIP (`raju-iptv-manager-deploy.zip`) and extract it into `htdocs/` (or upload the extracted files via FTP so `index.php`, `.htaccess`, `admin/`, `api/`, etc. sit directly inside `htdocs/`).
+3. Confirm that **`.env`**, **`.git/`**, local logs, and local backups were **not** uploaded.
+
+### Step 4: Create `.env` on InfinityFree
+1. In `htdocs/`, copy `.env.example` to `.env`.
+2. Edit `.env` and fill in your actual InfinityFree values:
+   ```ini
+   APP_NAME="Raju IPTV Manager"
+   APP_ENV=production
+   APP_DEBUG=false
+   APP_TIMEZONE=Asia/Dhaka
+   APP_URL=https://rajudemo.free.je
+
+   DB_HOST=sqlXXX.infinityfree.com
+   DB_PORT=3306
+   DB_NAME=if0_XXXXXXXX_iptv
+   DB_USER=if0_XXXXXXXX
+   DB_PASS=your_actual_infinityfree_password
+   DB_CHARSET=utf8mb4
+
+   APP_KEY=generate-a-unique-random-64-character-hex-string
+   SESSION_NAME=raju_iptv_session
+   SESSION_LIFETIME=7200
+   ```
+
+### Step 5: Enable SSL & Create Your Production Admin Account
+1. Enable a free SSL certificate for `rajudemo.free.je` in the InfinityFree Client Area (**Free SSL Certificates**).
+2. Visit `https://rajudemo.free.je/admin/setup.php` in your browser.
+3. Register your production administrator account. The setup wizard locks permanently afterward.
+4. Sign in at `https://rajudemo.free.je/admin/login.php` and verify **Playlists & API** shows:
+   - M3U: `https://rajudemo.free.je/api/playlist.php`
+   - JSON: `https://rajudemo.free.je/api/channels.json.php`
 
 ---
 
-## Deploying to PHP Hosting (cPanel / Shared Hosting / VPS)
+## InfinityFree Hosting Limitations & Compatible Alternatives
 
-> **Note:** GitHub Pages only serves static files and cannot run PHP or MySQL. Deploy to your PHP 8+ / MySQL hosting account.
+InfinityFree is a free shared hosting platform with specific platform-level limits to keep in mind:
 
-1. **Create a MySQL Database & User** in your hosting control panel (e.g., cPanel MySQL Databases).
-2. **Import `database/schema.sql`** via phpMyAdmin into the new database.
-3. **Upload Project Files** to `public_html/` (or a subdirectory such as `public_html/iptv/`) — **do not upload your local `.env` or `storage/backups/*.sql`**.
-4. **Create Production `.env`** on the server (based on `.env.example`):
-   - Set `APP_ENV=production` and `APP_DEBUG=false`.
-   - Set `APP_URL=https://yourdomain.com` (or leave blank for auto-detection).
-   - Set a fresh random 64-character `APP_KEY`.
-   - Set your production `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS`.
-5. **Verify Permissions & HTTPS**:
-   - Ensure `storage/logs/` and `storage/backups/` are writable by PHP (e.g., `750` or `755`) and `.htaccess` is active so `.env`, `config/`, `database/`, and `storage/` are blocked from public access.
-   - Enable SSL/HTTPS on your domain (sessions automatically set the `Secure` cookie flag and `HSTS` header over HTTPS).
-6. **Complete First-Admin Setup**: Visit `https://yourdomain.com/admin/setup.php` once to register your production admin account (it locks immediately after).
+1. **Browser Anti-Bot JS Challenge (`aes.js` / `__test` cookie)**:
+   - InfinityFree places a JavaScript security check in front of free subdomains (`*.free.je`, `*.epizy.com`, etc.). Web browsers pass it automatically, so the **Admin Panel, Live Preview, and browser downloads work normally**.
+   - However, non-browser external clients (such as **VLC, TiviMate, Kodi, or `curl`**) may receive an HTML JS-challenge page instead of raw M3U/JSON when polling `https://rajudemo.free.je/api/playlist.php` directly.
+   - **Compatible Alternatives**:
+     - Use the **Download M3U** / **Download JSON** buttons in the Admin Panel from your browser and open the downloaded file in VLC/IPTV players.
+     - Or, if you need direct automated M3U/JSON polling by external IPTV apps, host the app on a custom domain behind Cloudflare or standard PHP hosting that does not inject a JS anti-bot challenge.
+2. **File Upload Limit (10 MB) & Execution Timeout (~30s)**:
+   - In-app SQL restore enforces a 10 MB limit. For larger backups, use **phpMyAdmin** in InfinityFree Control Panel.
+   - The Stream Checker UI checks channels sequentially via AJAX (`check_one`) specifically to stay well within InfinityFree's PHP execution time limit.
+3. **Outbound Stream Checker Connections**:
+   - Some free hosting servers restrict outbound connections on non-standard ports (ports other than 80/443). Standard HTTP/HTTPS streams on ports 80/443 are recommended.
 
 ---
 
 ## Security Notes
 
 - Never commit `.env`, database credentials, playlist tokens, logs, or SQL backups to GitHub.
-- Only add authorized stream URLs that you have the right to access.
-- All database queries use PDO prepared statements; all HTML output is escaped via `htmlspecialchars()`.
+- `.htaccess` blocks direct web access to `.env`, `.git/`, `config/`, `database/`, `includes/`, `storage/`, and `.sql`/`.log`/`.zip` files.
+- All SQL queries use PDO prepared statements; all HTML output is escaped via `htmlspecialchars()`.

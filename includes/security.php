@@ -285,21 +285,23 @@ function validate_ssrf_safe_url(string $url): array
         return ['safe' => true, 'error' => null, 'resolved_ip' => $host, 'host' => $host, 'port' => $port];
     }
 
-    // Resolve DNS (IPv4 and IPv6)
+    // Resolve DNS (IPv4 and IPv6) safely even if dns_get_record is disabled on shared hosting
     $ips = [];
-    $recordsA = @dns_get_record($host, DNS_A);
-    if (is_array($recordsA)) {
-        foreach ($recordsA as $rec) {
-            if (!empty($rec['ip'])) {
-                $ips[] = $rec['ip'];
+    if (function_exists('dns_get_record')) {
+        $recordsA = @dns_get_record($host, DNS_A);
+        if (is_array($recordsA)) {
+            foreach ($recordsA as $rec) {
+                if (!empty($rec['ip'])) {
+                    $ips[] = $rec['ip'];
+                }
             }
         }
-    }
-    $recordsAAAA = @dns_get_record($host, DNS_AAAA);
-    if (is_array($recordsAAAA)) {
-        foreach ($recordsAAAA as $rec) {
-            if (!empty($rec['ipv6'])) {
-                $ips[] = $rec['ipv6'];
+        $recordsAAAA = @dns_get_record($host, DNS_AAAA);
+        if (is_array($recordsAAAA)) {
+            foreach ($recordsAAAA as $rec) {
+                if (!empty($rec['ipv6'])) {
+                    $ips[] = $rec['ipv6'];
+                }
             }
         }
     }

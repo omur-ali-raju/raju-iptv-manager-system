@@ -1,4 +1,4 @@
-# Raju IPTV Manager - Apache Security & Configuration
+# Raju IPTV Manager - Apache Security & InfinityFree-Compatible Configuration
 Options -Indexes
 
 <IfModule mod_headers.c>
@@ -8,7 +8,14 @@ Options -Indexes
     Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
 </IfModule>
 
-# Block access to hidden files (.env, .git, etc.)
+# Defense-in-depth: block direct access to private directories and .git metadata
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule (^|/)\.git(/|$) - [F,L]
+    RewriteRule ^(config|database|includes|storage)(/|$) - [F,L]
+</IfModule>
+
+# Block access to hidden files (.env, .git, .htaccess, etc.)
 <FilesMatch "^\.">
     <IfModule mod_authz_core.c>
         Require all denied
@@ -20,7 +27,7 @@ Options -Indexes
 </FilesMatch>
 
 # Block direct access to sensitive extensions
-<FilesMatch "\.(sql|log|bak|env|ini|sh)$">
+<FilesMatch "\.(sql|log|bak|env|ini|sh|zip)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

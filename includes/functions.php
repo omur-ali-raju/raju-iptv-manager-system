@@ -180,6 +180,66 @@ function time_ago(?string $dt): string
 }
 
 /**
+ * Split a SQL script into individual executable statements (safe with PDO native prepares).
+ */
+function split_sql_statements(string $sql): array
+{
+    $sql = ltrim($sql, "\xEF\xBB\xBF");
+    $statements = [];
+    $buffer = '';
+    $inSingle = false;
+    $inDouble = false;
+    $len = strlen($sql);
+
+    for ($i = 0; $i < $len; $i++) {
+        $ch = $sql[$i];
+        $next = $i + 1 < $len ? $sql[$i + 1] : '';
+
+        if (!$inSingle && !$inDouble && $ch === '-' && $next === '-') {
+            while ($i < $len && $sql[$i] !== "\n") {
+                $i++;
+            }
+            continue;
+        }
+
+        if ($ch === "'" && !$inDouble) {
+            $bs = 0;
+            for ($j = $i - 1; $j >= 0 && $sql[$j] === '\\'; $j--) {
+                $bs++;
+            }
+            if ($bs % 2 === 0) {
+                $inSingle = !$inSingle;
+            }
+        } elseif ($ch === '"' && !$inSingle) {
+            $bs = 0;
+            for ($j = $i - 1; $j >= 0 && $sql[$j] === '\\'; $j--) {
+                $bs++;
+            }
+            if ($bs % 2 === 0) {
+                $inDouble = !$inDouble;
+            }
+        }
+
+        if ($ch === ';' && !$inSingle && !$inDouble) {
+            $trimmed = trim($buffer);
+            if ($trimmed !== '') {
+                $statements[] = $trimmed;
+            }
+            $buffer = '';
+        } else {
+            $buffer .= $ch;
+        }
+    }
+
+    $trimmed = trim($buffer);
+    if ($trimmed !== '') {
+        $statements[] = $trimmed;
+    }
+
+    return $statements;
+}
+
+/**
  * Format byte sizes into human-readable units.
  */
 function format_bytes(int $bytes): string

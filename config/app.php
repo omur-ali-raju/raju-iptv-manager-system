@@ -3,10 +3,11 @@ declare(strict_types=1);
 
 /**
  * Raju IPTV Manager - Application Bootstrap & Configuration
+ * Compatible with XAMPP local development, cPanel, and InfinityFree shared hosting.
  */
 
 define('APP_ROOT', dirname(__DIR__));
-define('APP_VERSION', '1.0.0');
+define('APP_VERSION', '1.1.0');
 
 /**
  * Load environment variables from .env file.
@@ -17,7 +18,7 @@ function load_env(string $path): void
         return;
     }
 
-    $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    $lines = @file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
     if ($lines === false) {
         return;
     }
@@ -40,7 +41,9 @@ function load_env(string $path): void
 
         if ($key !== '' && !array_key_exists($key, $_ENV)) {
             $_ENV[$key] = $val;
-            putenv($key . '=' . $val);
+            if (function_exists('putenv')) {
+                @putenv($key . '=' . $val);
+            }
         }
     }
 }
@@ -55,8 +58,13 @@ function env(string $key, mixed $default = null): mixed
     if (array_key_exists($key, $_ENV)) {
         return $_ENV[$key];
     }
-    $val = getenv($key);
-    return $val !== false ? $val : $default;
+    if (function_exists('getenv')) {
+        $val = getenv($key);
+        if ($val !== false) {
+            return $val;
+        }
+    }
+    return $default;
 }
 
 define('APP_ENV', (string) env('APP_ENV', 'production'));
@@ -66,24 +74,24 @@ define('DEFAULT_APP_NAME', (string) env('APP_NAME', 'Raju IPTV Manager'));
 define('STORAGE_LOGS_DIR', APP_ROOT . '/storage/logs');
 define('STORAGE_BACKUPS_DIR', APP_ROOT . '/storage/backups');
 
-date_default_timezone_set(APP_TIMEZONE);
+@date_default_timezone_set(APP_TIMEZONE);
 
 // Ensure storage directories exist
 if (!is_dir(STORAGE_LOGS_DIR)) {
-    @mkdir(STORAGE_LOGS_DIR, 0750, true);
+    @mkdir(STORAGE_LOGS_DIR, 0755, true);
 }
 if (!is_dir(STORAGE_BACKUPS_DIR)) {
-    @mkdir(STORAGE_BACKUPS_DIR, 0750, true);
+    @mkdir(STORAGE_BACKUPS_DIR, 0755, true);
 }
 
-// Configure PHP error handling
+// Configure PHP error handling (never leak errors in production)
 error_reporting(E_ALL);
-ini_set('log_errors', '1');
-ini_set('error_log', STORAGE_LOGS_DIR . '/php_errors.log');
-ini_set('display_errors', APP_DEBUG ? '1' : '0');
+@ini_set('log_errors', '1');
+@ini_set('error_log', STORAGE_LOGS_DIR . '/php_errors.log');
+@ini_set('display_errors', APP_DEBUG ? '1' : '0');
 
 /**
- * Detect whether the current request is over HTTPS.
+ * Detect whether the current request is over HTTPS (supports reverse proxies & Cloudflare/InfinityFree).
  */
 function is_https(): bool
 {
@@ -93,6 +101,12 @@ function is_https(): bool
     if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string) $_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https') {
         return true;
     }
+    if (!empty($_SERVER['HTTP_X_FORWARDED_SSL']) && strtolower((string) $_SERVER['HTTP_X_FORWARDED_SSL']) === 'on') {
+        return true;
+    }
+    if (!empty($_SERVER['HTTP_CF_VISITOR']) && str_contains(strtolower((string) $_SERVER['HTTP_CF_VISITOR']), '"scheme":"https"')) {
+        return true;
+    }
     if (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443) {
         return true;
     }
@@ -100,51 +114,104 @@ function is_https(): bool
 }
 
 /**
- * Compute the relative base path of the application (e.g. '/raju-iptv-manager' or '').
+ * Detect the actual web installation path (e.g. '' for root or '/raju-iptv-manager' for subfolder).
+ * Works reliably on XAMPP, cPanel, and InfinityFree even when DOCUMENT_ROOT uses symlinks.
+ */
+function detect_install_base_path(): string
+{
+    // Method 1: Derive from SCRIPT_NAME and SCRIPT_FILENAME relative to APP_ROOT (symlink-safe)
+    $scriptName = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+    $scriptFile = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+
+    if ($scriptName !== '' && $scriptFile !== '') {
+        $realScript = @realpath($scriptFile) ?: $scriptFile;
+        $realAppRoot = @realpath(APP_ROOT) ?: APP_ROOT;
+
+        $scriptNorm = str_replace('\\', '/', $realScript);
+        $rootNorm = rtrim(str_replace('\\', '/', $realAppRoot), '/');
+
+        if (stripos($scriptNorm, $rootNorm . '/') === 0) {
+            $relScript = substr($scriptNorm, strlen($rootNorm)); // e.g. /admin/playlists.php
+            if (strlen($scriptName) >= strlen($relScript) && strcasecmp(substr($scriptName, -strlen($relScript)), $relScript) === 0) {
+                $prefix = substr($scriptName, 0, strlen($scriptName) - strlen($relScript));
+                $prefix = '/' . trim($prefix, '/');
+                return $prefix === '/' ? '' : $prefix;
+            }
+        }
+    }
+
+    // Method 2: Fallback to DOCUMENT_ROOT comparison
+    $docRoot = isset($_SERVER['DOCUMENT_ROOT']) ? (@realpath((string) $_SERVER['DOCUMENT_ROOT']) ?: (string) $_SERVER['DOCUMENT_ROOT']) : '';
+    $appRoot = @realpath(APP_ROOT) ?: APP_ROOT;
+
+    if ($docRoot !== '' && $appRoot !== '') {
+        $docRootNorm = rtrim(str_replace('\\', '/', $docRoot), '/');
+        $appRootNorm = rtrim(str_replace('\\', '/', $appRoot), '/');
+        if (stripos($appRootNorm, $docRootNorm) === 0) {
+            $rel = substr($appRootNorm, strlen($docRootNorm));
+            $rel = '/' . trim($rel, '/');
+            return $rel === '/' ? '' : $rel;
+        }
+    }
+
+    return '';
+}
+
+/**
+ * Compute the relative base path of the application for internal navigation & assets.
  */
 function app_base_path(): string
 {
-    static $basePath = null;
-    if ($basePath !== null) {
-        return $basePath;
+    $detected = detect_install_base_path();
+    if ($detected !== '' || !empty($_SERVER['SCRIPT_NAME'])) {
+        return $detected;
     }
 
     $configured = trim((string) env('APP_URL', ''));
     if ($configured !== '') {
         $parsed = parse_url($configured, PHP_URL_PATH);
-        $basePath = rtrim((string) ($parsed ?? ''), '/');
-        return $basePath;
+        $path = '/' . trim((string) ($parsed ?? ''), '/');
+        return $path === '/' ? '' : $path;
     }
 
-    $docRoot = isset($_SERVER['DOCUMENT_ROOT']) ? realpath((string) $_SERVER['DOCUMENT_ROOT']) : false;
-    $appRoot = realpath(APP_ROOT);
-
-    if ($docRoot !== false && $appRoot !== false) {
-        $docRootNorm = str_replace('\\', '/', rtrim($docRoot, '/\\'));
-        $appRootNorm = str_replace('\\', '/', rtrim($appRoot, '/\\'));
-        if (stripos($appRootNorm, $docRootNorm) === 0) {
-            $rel = substr($appRootNorm, strlen($docRootNorm));
-            $basePath = rtrim($rel, '/');
-            return $basePath;
-        }
-    }
-
-    $basePath = '';
-    return $basePath;
+    return '';
 }
 
 /**
- * Compute the full absolute base URL (scheme + host + base path).
+ * Compute the full absolute base URL (scheme + host + installation path).
+ * Honors APP_URL when configured, supports root & subfolder installs, and auto-detects host when blank.
  */
 function app_base_url(): string
 {
     $configured = trim((string) env('APP_URL', ''));
-    if ($configured !== '') {
-        return rtrim($configured, '/');
+    $detectedPath = detect_install_base_path();
+
+    if ($configured !== '' && filter_var($configured, FILTER_VALIDATE_URL)) {
+        $parts = parse_url($configured);
+        $scheme = strtolower((string) ($parts['scheme'] ?? 'https'));
+        $host = (string) ($parts['host'] ?? '');
+        $port = isset($parts['port']) ? ':' . $parts['port'] : '';
+        $cfgPath = '/' . trim((string) ($parts['path'] ?? ''), '/');
+        $cfgPath = $cfgPath === '/' ? '' : $cfgPath;
+
+        if ($host !== '') {
+            // If APP_URL has no path (root domain) and app is installed in a subfolder on the same host, preserve subfolder
+            $reqHost = strtolower(explode(':', (string) ($_SERVER['HTTP_HOST'] ?? ''))[0]);
+            $finalPath = $cfgPath;
+            if ($cfgPath === '' && $detectedPath !== '' && $reqHost !== '' && $reqHost === strtolower($host)) {
+                $finalPath = $detectedPath;
+            }
+            return $scheme . '://' . $host . $port . $finalPath;
+        }
     }
+
     $scheme = is_https() ? 'https' : 'http';
-    $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-    return $scheme . '://' . $host . app_base_path();
+    $host = trim((string) ($_SERVER['HTTP_HOST'] ?? ''));
+    if ($host === '') {
+        $host = (string) ($_SERVER['SERVER_NAME'] ?? 'localhost');
+    }
+
+    return $scheme . '://' . $host . $detectedPath;
 }
 
 /**
@@ -161,7 +228,7 @@ function url(string $path = ''): string
 }
 
 /**
- * Build an absolute URL (for sharing M3U / JSON endpoints).
+ * Build an absolute URL (for M3U / JSON playlist endpoints).
  */
 function full_url(string $path = ''): string
 {

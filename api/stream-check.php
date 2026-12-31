@@ -256,13 +256,20 @@ if ($action === 'check_one') {
 if ($action === 'check_all_active') {
     $channels = $pdo->query('SELECT id, name, stream_url, playback_verified FROM channels WHERE is_active = 1 ORDER BY sort_order ASC, id ASC')->fetchAll();
     $results = [];
+    $batchStart = microtime(true);
+    $truncated = false;
     foreach ($channels as $channel) {
+        // Guard against shared hosting (e.g. InfinityFree) PHP execution timeout
+        if ((microtime(true) - $batchStart) > 20.0) {
+            $truncated = true;
+            break;
+        }
         $check = perform_safe_stream_check((string) $channel['stream_url'], $timeout);
         $results[] = save_stream_check_result($pdo, $channel, $check, (int) $admin['id']);
     }
     log_activity((int) $admin['id'], 'stream_check_all', 'channel', null, 'Checked ' . count($results) . ' active channel(s)');
 
-    echo json_encode(['status' => 'success', 'count' => count($results), 'results' => $results]);
+    echo json_encode(['status' => 'success', 'count' => count($results), 'truncated' => $truncated, 'results' => $results]);
     exit;
 }
 

@@ -216,11 +216,11 @@ include __DIR__ . '/../includes/header.php';
                                         <td class="small text-secondary"><?= (int) $cat['sort_order'] ?></td>
                                         <td class="text-end text-nowrap">
                                             <button type="button" class="btn btn-sm btn-outline-secondary"
-                                                    onclick='openEditCategory(<?= json_encode($cat, JSON_HEX_APOS | JSON_HEX_QUOT) ?>)'>
+                                                    onclick='openEditCategory(<?= json_encode($cat, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>)'>
                                                 <i class="bi bi-pencil"></i>
                                             </button>
                                             <button type="button" class="btn btn-sm btn-outline-danger"
-                                                    onclick='openDeleteCategory(<?= (int) $cat["id"] ?>, <?= json_encode($cat["name"], JSON_HEX_APOS | JSON_HEX_QUOT) ?>, <?= (int) $cat["channel_count"] ?>)'>
+                                                    onclick='openDeleteCategory(<?= (int) $cat["id"] ?>, <?= json_encode($cat["name"], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>, <?= (int) $cat["channel_count"] ?>)'>
                                                 <i class="bi bi-trash"></i>
                                             </button>
                                         </td>

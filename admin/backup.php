@@ -66,63 +66,11 @@ function generate_sql_backup(PDO $pdo): string
 }
 
 /**
- * Split and execute SQL dump safely.
+ * Split and execute SQL dump safely using shared statement parser.
  */
 function execute_sql_restore(PDO $pdo, string $sql): int
 {
-    $sql = ltrim($sql, "\xEF\xBB\xBF");
-    $statements = [];
-    $buffer = '';
-    $inSingle = false;
-    $inDouble = false;
-    $len = strlen($sql);
-
-    for ($i = 0; $i < $len; $i++) {
-        $ch = $sql[$i];
-        $next = $i + 1 < $len ? $sql[$i + 1] : '';
-
-        // Skip -- comments when outside quotes
-        if (!$inSingle && !$inDouble && $ch === '-' && $next === '-') {
-            while ($i < $len && $sql[$i] !== "\n") {
-                $i++;
-            }
-            continue;
-        }
-
-        if ($ch === "'" && !$inDouble) {
-            // Check escaped quote
-            $bs = 0;
-            for ($j = $i - 1; $j >= 0 && $sql[$j] === '\\'; $j--) {
-                $bs++;
-            }
-            if ($bs % 2 === 0) {
-                $inSingle = !$inSingle;
-            }
-        } elseif ($ch === '"' && !$inSingle) {
-            $bs = 0;
-            for ($j = $i - 1; $j >= 0 && $sql[$j] === '\\'; $j--) {
-                $bs++;
-            }
-            if ($bs % 2 === 0) {
-                $inDouble = !$inDouble;
-            }
-        }
-
-        if ($ch === ';' && !$inSingle && !$inDouble) {
-            $trimmed = trim($buffer);
-            if ($trimmed !== '') {
-                $statements[] = $trimmed;
-            }
-            $buffer = '';
-        } else {
-            $buffer .= $ch;
-        }
-    }
-
-    $trimmed = trim($buffer);
-    if ($trimmed !== '') {
-        $statements[] = $trimmed;
-    }
+    $statements = split_sql_statements($sql);
 
     $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
     $executed = 0;
@@ -228,8 +176,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 set_flash('danger', 'Only .sql backup files are accepted.');
                 redirect('admin/backup.php');
             }
-            if ((int) $_FILES['sql_file']['size'] > 20 * 1024 * 1024) {
-                set_flash('danger', 'SQL file exceeds 20 MB limit.');
+            if ((int) $_FILES['sql_file']['size'] > 10 * 1024 * 1024) {
+                set_flash('danger', 'SQL file exceeds 10 MB upload limit. For larger databases, restore via phpMyAdmin.');
                 redirect('admin/backup.php');
             }
             $sqlContent = file_get_contents($_FILES['sql_file']['tmp_name']);

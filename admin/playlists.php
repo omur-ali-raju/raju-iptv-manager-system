@@ -114,6 +114,21 @@ include __DIR__ . '/../includes/header.php';
                         <i class="bi bi-box-arrow-up-right me-1"></i>Open Raw M3U
                     </a>
                 </div>
+
+                <?php if (!empty($categories)): ?>
+                    <hr class="border-secondary-subtle my-3">
+                    <div class="small text-secondary mb-2">Filter M3U by Category (append <code>category=slug</code>):</div>
+                    <div class="d-flex flex-wrap gap-1">
+                        <?php foreach ($categories as $cat): ?>
+                            <?php $sep = $tokenEnabled ? '&' : '?'; ?>
+                            <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 small"
+                                    data-copy-text="<?= e($m3uUrl . $sep . 'category=' . urlencode((string) $cat['slug'])) ?>"
+                                    title="Copy M3U URL for <?= e($cat['name']) ?>">
+                                <i class="bi bi-clipboard me-1"></i><?= e($cat['name']) ?>
+                            </button>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
             </div>
         </div>
 
